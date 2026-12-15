@@ -1,14 +1,13 @@
 # diario-tui
 
 Manage the classes you teach (turmas) in the terminal: lessons, students,
-attendance, grades and the final mean. A [Textual](https://textual.textualize.io/) interface for
-navigation, **vim for all editing**, SQLite for storage, and UFG
-*diário de turma* PDFs as the source of students and lesson dates.
-Exports to ODS and CSV.
+attendance, grades, the final mean and the final result. A [Textual][] interface
+for navigation, **vim for all editing**, SQLite for storage, and UFG *diário de
+turma* PDFs as the source of students and lesson dates. Exports to ODS and CSV.
 
 ## Install
 
-    pipx install diario-tui        # or: pip install diario-tui
+    pipx install diario-tui  # or: pip install diario-tui
 
 Then import a diário and open the app:
 
@@ -21,12 +20,12 @@ Other commands: `diario list`, `diario export IME0414 -s 2023.1 -f ods -o DIR`.
 
 All optional, through environment variables:
 
-| variable             | default                                                  |
-|----------------------|----------------------------------------------------------|
-| `DIARIO_DB`          | `~/.local/share/diario-tui/diario.db`                    |
-| `DIARIO_EDITOR`      | `$VISUAL`, else `$EDITOR`, else `vim`                    |
-| `DIARIO_EXPORT_DIR`  | the current directory                                    |
-| `DIARIO_THEME`       | `ansi-dark` (also `--theme NAME`)                        |
+| variable             | default                               |
+|----------------------|---------------------------------------|
+| `DIARIO_DB`          | `~/.local/share/diario-tui/diario.db` |
+| `DIARIO_EDITOR`      | `$VISUAL`, else `$EDITOR`, else `vim` |
+| `DIARIO_EXPORT_DIR`  | the current directory                 |
+| `DIARIO_THEME`       | `ansi-dark` (also `--theme NAME`)     |
 
 `ansi-dark` uses your terminal's own 16 colors, so a Solarized terminal gives
 a Solarized app. Press `T` anywhere to cycle through the themes live; the
@@ -40,18 +39,18 @@ Class list: `Enter` open · `a` add · `e` edit · `d` delete · `i` import PDFs
 
 Class screen (`1` `2` `3` `4` switch tabs, `j k h l g G` move):
 
-| key       | does                                                          |
-|-----------|---------------------------------------------------------------|
-| `Enter`   | on a lesson or a grid column: edit that day's attendance      |
-| `r`       | roll call: today's lesson, else the first one not recorded    |
-| `A`       | whole-semester attendance grid in vim (also `Enter` on a name in tab 3) |
-| `n`       | grades: one student per line, one assessment per column (also `Enter` in tab 4) |
-| `M`       | the final-mean formula (also `Enter` on the Mean column)      |
-| `t`       | edit all lessons (dates and descriptions) in one buffer       |
-| `s`       | edit the roster                                               |
-| `e`       | edit class info                                               |
-| `x` / `X` | export ODS (4 sheets) / CSV (4 files)                         |
-| `Esc`     | back                                                          |
+| key         | does                                                                            |
+| ----------- | ---------------------------------------------------------------                 |
+| `Enter`     | on a lesson or a grid column: edit that day's attendance                        |
+| `r`         | roll call: today's lesson, else the first one not recorded                      |
+| `A`         | whole-semester attendance grid in vim (also `Enter` on a name in tab 3)         |
+| `n`         | grades: one student per line, one assessment per column (also `Enter` in tab 4) |
+| `M`         | the final-mean formula (also `Enter` on the Mean column)                        |
+| `t`         | edit all lessons (dates and descriptions) in one buffer                         |
+| `s`         | edit the roster                                                                 |
+| `e`         | edit class info                                                                 |
+| `x` / `X`   | export ODS (4 sheets) / CSV (4 files)                                           |
+| `Esc`       | back                                                                            |
 
 ## Editing in vim
 
@@ -106,6 +105,12 @@ unless the formula writes `(X or 0)`. Only arithmetic, comparisons,
 `x if c else y`, `and/or/not`, lists and those functions are allowed, so a
 formula in a shared database can't run arbitrary code.
 
+The final result follows each class's pass criteria (edit them with `e`;
+UFG defaults: mean ≥ 6.0 and attendance ≥ 75 % of the workload, both
+inclusive): `AP` approved, `REM` failed by mean, `REF` failed by
+attendance, `REMF` both. It appears in the Students and Grades tabs and in
+the export, and stays blank until the student has a mean.
+
 Deleting a lesson or a student that has attendance or grades asks for
 confirmation first.
 
@@ -134,6 +139,7 @@ diario-tui shows the raw sum of the attendance grid.
     assessment(class_id, key, position)                 PK (class_id, key)
     grade(class_id, student_id, key, value)             PK (class_id, student_id, key)
     class.mean_formula, enrollment.mean                 (the stored final mean)
+    class.pass_mean, class.min_attendance               (pass criteria, default 6.0 / 75 %)
 
 Older databases are upgraded automatically when opened.
 
@@ -152,3 +158,5 @@ publishes to PyPI (Trusted Publishing; the tag must match the version).
 ## License
 
 MIT
+
+[Textual]: https://textual.textualize.io/

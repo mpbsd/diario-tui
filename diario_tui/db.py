@@ -83,10 +83,15 @@ MIGRATIONS = [
     ALTER TABLE class ADD COLUMN mean_formula TEXT NOT NULL DEFAULT '';
     ALTER TABLE enrollment ADD COLUMN mean REAL;
     """,
+    # 2: pass criteria for the final result
+    """
+    ALTER TABLE class ADD COLUMN pass_mean REAL NOT NULL DEFAULT 6.0;
+    ALTER TABLE class ADD COLUMN min_attendance REAL NOT NULL DEFAULT 75;
+    """,
 ]
 
 CLASS_FIELDS = ("code", "name", "semester", "section", "schedule",
-                "workload", "hours_per_lesson")
+                "workload", "hours_per_lesson", "pass_mean", "min_attendance")
 
 
 def default_db_path() -> Path:
@@ -475,6 +480,15 @@ class Store:
                     "UPDATE enrollment SET mean = ? WHERE class_id = ? AND student_id = ?",
                     (mean, class_id, s["id"]))
         return computed, blank
+
+    def results(self, class_id: int) -> dict[str, str | None]:
+        """Final result per student: AP, REM, REF, REMF, or None (no mean yet)."""
+        from .grading import result
+        c = self.get_class(class_id)
+        absences = {s["id"]: s["absences"] for s in self.students(class_id)}
+        return {g["id"]: result(g["mean"], absences.get(g["id"], 0), c["workload"],
+                                c["pass_mean"], c["min_attendance"])
+                for g in self.grades(class_id)[1]}
 
     def formula_problem(self, class_id: int) -> str | None:
         from .grading import FormulaError, compile_formula

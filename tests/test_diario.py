@@ -356,9 +356,10 @@ def test_migration_from_a_pre_grades_database(tmp_path):
     conn.commit()
     conn.close()
     s = Store(path)
-    assert s.conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    from diario_tui.db import MIGRATIONS
+    assert s.conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
     c = s.find_class("IME0414")
-    assert c["mean_formula"] == ""
+    assert (c["mean_formula"], c["pass_mean"], c["min_attendance"]) == ("", 6.0, 75)
     s.set_students(c["id"], [("202400001", "ANA")])
     s.set_grades(c["id"], ["P1"], {"202400001": [8]})
     s.close()
@@ -384,9 +385,10 @@ def test_imported_grades_reproduce_official_mean(store):
 def test_export_has_grades(tmp_path, store, sample):
     store.set_grades(sample, ["P1", "P2"], {"202400001": [7, 8]})
     sheets = export.tables(store, sample)
-    assert sheets["Notas"][0] == ["Matrícula", "Nome", "P1", "P2", "Média"]
-    assert sheets["Notas"][1] == ["202400001", "ANA", 7.0, 8.0, 7.5]
-    assert sheets["Alunos"][1][-1] == 7.5
+    assert sheets["Notas"][0] == ["Matrícula", "Nome", "P1", "P2", "Média", "Resultado"]
+    assert sheets["Notas"][1] == ["202400001", "ANA", 7.0, 8.0, 7.5, "AP"]
+    assert sheets["Alunos"][1][-2:] == [7.5, "AP"]
+    assert sheets["Alunos"][2][-2:] == ["", ""]              # BRUNO: no mean yet
     assert export.to_ods(store, sample, tmp_path).stat().st_size > 0
 
 
@@ -416,3 +418,43 @@ async def test_tui_grades_and_formula(store, sample):
     assert calls[-1][1] == (12, 9 + 7 + 7)
     line = "202400002   10.5      5   | x"
     assert tpl.grades_cursor(["P1", "P2"], 0, line) == 13     # "10.5" starts at column 13
+
+
+
+# -- final result ---------------------------------------------------------------
+
+def test_result_rules():
+    r = grading.result
+    # workload 64 h, 75 % attendance -> at most 16 h of absences
+    assert r(6.0, 16, 64) == "AP"            # both limits are inclusive
+    assert r(5.99, 0, 64) == "REM"
+    assert r(9.0, 18, 64) == "REF"
+    assert r(2.0, 40, 64) == "REMF"
+    assert r((5.9 + 6.1) / 2, 0, 64) == "AP"  # float noise doesn't fail anyone
+    assert r(None, 0, 64) is None and r(7.0, 0, None) is None
+    assert r(6.5, 0, 64, pass_mean=7.0) == "REM"
+    assert r(9.0, 20, 64, min_attendance=60) == "AP"
+
+
+def test_class_pass_criteria_buffer(store, sample):
+    fields = tpl.parse_class(tpl.render_class(store.get_class(sample)))
+    assert (fields["pass_mean"], fields["min_attendance"]) == (6.0, 75.0)
+    text = tpl.render_class(store.get_class(sample)).replace("pass_mean:", "pass_mean: 5,0 #")
+    with pytest.raises(tpl.ParseError, match="pass_mean"):
+        tpl.parse_class(text)
+    fields = tpl.parse_class("code: IME0414\nsemester: 2027.1\npass_mean: 5,5\nmin_attendance: 70%\n")
+    assert (fields["pass_mean"], fields["min_attendance"]) == (5.5, 70.0)
+    with pytest.raises(tpl.ParseError, match="percentage"):
+        tpl.parse_class("code: IME0414\nsemester: 2027.1\nmin_attendance: 175\n")
+
+
+@needs_pdfs
+def test_results_match_official_resultado(store):
+    import pdfplumber
+    cid = import_pdf(store, PDF_2023).class_id
+    with pdfplumber.open(PDF_2023) as pdf:
+        table = next(page.extract_tables()[0] for page in pdf.pages
+                     if "Lista de Notas e Faltas" in (page.extract_text() or ""))
+    col = [" ".join((h or "").split()) for h in table[0]].index("Resultado")
+    official = {row[1]: row[col] for row in table[1:]}
+    assert store.results(cid) == official

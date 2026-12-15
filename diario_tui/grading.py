@@ -130,3 +130,27 @@ def evaluate(code, values: dict[str, float | None]) -> float | None:
     if isinstance(result, bool) or not isinstance(result, (int, float)):
         return None
     return float(result)
+
+
+RESULT_CODES = {
+    "AP": "aprovado",
+    "REM": "reprovado por média",
+    "REF": "reprovado por falta",
+    "REMF": "reprovado por média e falta",
+}
+EPS = 1e-9   # so that 5.99999999 from float arithmetic still counts as 6
+
+
+def result(mean: float | None, absences: float, workload: int | None,
+           pass_mean: float = 6.0, min_attendance: float = 75.0) -> str | None:
+    """AP if mean >= pass_mean and attendance >= min_attendance % of the workload.
+
+    None while there is no mean, or if the class has no workload set.
+    """
+    if mean is None or not workload:
+        return None
+    low_mean = mean < pass_mean - EPS
+    attendance = 100 * (1 - absences / workload)
+    low_attendance = attendance < min_attendance - EPS
+    return {(False, False): "AP", (True, False): "REM",
+            (False, True): "REF", (True, True): "REMF"}[(low_mean, low_attendance)]

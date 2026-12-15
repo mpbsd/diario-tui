@@ -72,8 +72,10 @@ CLASS_RE = {
 def render_class(c: sqlite3.Row | dict | None = None) -> str:
     c = dict(c) if c else {"code": "", "name": "", "semester": "",
                            "section": "A", "schedule": "", "workload": 64,
-                           "hours_per_lesson": 2}
+                           "hours_per_lesson": 2, "pass_mean": 6.0, "min_attendance": 75}
     lines = ["# Class.  code: e.g. IME0414   semester: e.g. 2026.2",
+             "# Approved (AP) needs mean >= pass_mean and attendance >= min_attendance %",
+             "# of the workload; otherwise REM (mean), REF (attendance) or REMF (both).",
              COMMON_HELP, ""]
     width = max(map(len, CLASS_FIELDS)) + 2
     for key in CLASS_FIELDS:
@@ -93,6 +95,13 @@ def parse_class(text: str) -> dict:
             if value and not value.isdigit():
                 raise ParseError(n, f"{key} must be a whole number")
             out[key] = int(value) if value else None
+        elif key in ("pass_mean", "min_attendance"):
+            try:
+                out[key] = float(value.replace(",", ".").rstrip("%"))
+            except ValueError:
+                raise ParseError(n, f"{key} must be a number") from None
+            if key == "min_attendance" and not 0 <= out[key] <= 100:
+                raise ParseError(n, "min_attendance is a percentage (0-100)")
         else:
             if key == "code":
                 value = value.upper()
@@ -106,6 +115,8 @@ def parse_class(text: str) -> dict:
     out["section"] = out["section"] or "A"
     if not out.get("hours_per_lesson"):
         out["hours_per_lesson"] = 2
+    out.setdefault("pass_mean", 6.0)
+    out.setdefault("min_attendance", 75.0)
     return out
 
 

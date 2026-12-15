@@ -15,6 +15,7 @@ from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Footer, Header, Label, Static, TabbedContent, TabPane
 
 from rich.markup import escape
+from rich.text import Text
 
 from . import export, grading, templates as tpl
 from .db import Store
@@ -22,6 +23,12 @@ from .editor import edit_until_valid, run_editor
 from .pdfimport import import_pdf
 
 T = TypeVar("T")
+
+
+def result_cell(code: str | None) -> Text:
+    if code is None:
+        return Text("—", style="dim")
+    return Text(code, style="bold green" if code == "AP" else "bold red")
 
 
 def short_name(name: str) -> str:
@@ -206,7 +213,7 @@ class ClassScreen(Screen):
     def on_mount(self) -> None:
         self.query_one("#topics", VimTable).add_columns("Date", "Day", "Description", "Absent")
         self.query_one("#roster", VimTable).add_columns(
-            "Matrícula", "Name", "Absences (h)", "% workload", "Mean")
+            "Matrícula", "Name", "Absences (h)", "% workload", "Mean", "Result")
         self.reload()
         self.query_one("#topics", VimTable).focus()
 
@@ -233,10 +240,12 @@ class ClassScreen(Screen):
         row = roster.cursor_row
         roster.clear()
         means = {g["id"]: g["mean"] for g in self.store.grades(self.class_id)[1]}
+        results = self.store.results(self.class_id)
         for s in self.store.students(self.class_id):
             pct = f"{100 * s['absences'] / c['workload']:.0f}%" if c["workload"] else ""
             roster.add_row(s["id"], s["name"], s["absences"], pct,
-                           tpl.fmt_grade(means.get(s["id"])), key=s["id"])
+                           tpl.fmt_grade(means.get(s["id"])),
+                           result_cell(results.get(s["id"])), key=s["id"])
         roster.move_cursor(row=row)
 
         grid = self.query_one("#attendance", VimTable)
@@ -261,7 +270,7 @@ class ClassScreen(Screen):
         problem = self.store.formula_problem(self.class_id)
         self.query_one("#formula", Static).update(
             f"mean = [b]{escape(formula)}[/b]" + (f"   [red]⚠ {escape(problem)}[/red]" if problem else "")
-            + "    [dim]n edit grades · M edit formula[/dim]")
+            + f"    pass: mean ≥ {c['pass_mean']:g}, attendance ≥ {c['min_attendance']:g}%")
         book = self.query_one("#gradebook", VimTable)
         coord = book.cursor_coordinate
         book.clear(columns=True)
@@ -269,10 +278,13 @@ class ClassScreen(Screen):
         for k in keys:
             book.add_column(k, key="g:" + k)
         book.add_column("Mean", key="mean")
+        book.add_column("Result", key="result")
+        results = self.store.results(self.class_id)
         for g in graded:
             book.add_row(short_name(g["name"]),
                          *[tpl.fmt_grade(values.get((g["id"], k))) for k in keys],
-                         tpl.fmt_grade(g["mean"]), key=g["id"])
+                         tpl.fmt_grade(g["mean"]), result_cell(results.get(g["id"])),
+                         key=g["id"])
         book.move_cursor(row=coord.row, column=coord.column)
 
     def action_tab(self, tab: str) -> None:

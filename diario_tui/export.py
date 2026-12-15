@@ -23,18 +23,21 @@ def tables(store: Store, class_id: int) -> dict[str, list[list]]:
 
     keys, graded, values = store.grades(class_id)
     means = {g["id"]: g["mean"] for g in graded}
+    results = store.results(class_id)
 
-    roster = [["Matrícula", "Nome", "Faltas (h)", "% da CH", "Média"]]
+    roster = [["Matrícula", "Nome", "Faltas (h)", "% da CH", "Média", "Resultado"]]
     for s in students:
         pct = round(100 * s["absences"] / workload, 1) if workload else ""
         mean = means.get(s["id"])
-        roster.append([s["id"], s["name"], s["absences"], pct, "" if mean is None else mean])
+        roster.append([s["id"], s["name"], s["absences"], pct,
+                       "" if mean is None else mean, results.get(s["id"]) or ""])
 
-    notas = [["Matrícula", "Nome", *keys, "Média"]]
+    notas = [["Matrícula", "Nome", *keys, "Média", "Resultado"]]
     for g in graded:
         row = [g["id"], g["name"]]
         row += [values.get((g["id"], k), "") for k in keys]
         row.append("" if g["mean"] is None else g["mean"])
+        row.append(results.get(g["id"]) or "")
         notas.append(row)
 
     grid = [["Matrícula", "Nome", *[iso_to_br(d)[:5] for d in dates], "Faltas (h)"]]
