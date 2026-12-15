@@ -59,6 +59,32 @@ CREATE TABLE IF NOT EXISTS attendance (
 );
 """
 
+# Applied in order on open; PRAGMA user_version records how many have run.
+MIGRATIONS = [
+    # 1: grades and the final mean
+    """
+    CREATE TABLE assessment (
+        class_id INTEGER NOT NULL REFERENCES class(id) ON DELETE CASCADE,
+        key      TEXT    NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (class_id, key)
+    );
+    CREATE TABLE grade (
+        class_id   INTEGER NOT NULL,
+        student_id TEXT    NOT NULL,
+        key        TEXT    NOT NULL,
+        value      REAL    NOT NULL CHECK (value >= 0),
+        PRIMARY KEY (class_id, student_id, key),
+        FOREIGN KEY (class_id, student_id)
+            REFERENCES enrollment(class_id, student_id) ON DELETE CASCADE,
+        FOREIGN KEY (class_id, key)
+            REFERENCES assessment(class_id, key) ON DELETE CASCADE
+    );
+    ALTER TABLE class ADD COLUMN mean_formula TEXT NOT NULL DEFAULT '';
+    ALTER TABLE enrollment ADD COLUMN mean REAL;
+    """,
+]
+
 CLASS_FIELDS = ("code", "name", "semester", "section", "schedule",
                 "workload", "hours_per_lesson")
 
@@ -94,6 +120,13 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        for n, script in enumerate(MIGRATIONS[version:], version + 1):
+            # executescript commits first; the version bump rides in the same script
+            self.conn.executescript(f"BEGIN;\n{script}\nPRAGMA user_version = {n};\nCOMMIT;")
 
     def close(self) -> None:
         self.conn.close()
@@ -163,9 +196,12 @@ class Store:
         """, (class_id,)).fetchall()
 
     def students_to_drop(self, class_id: int, keep: list[tuple[str, str]]) -> list[sqlite3.Row]:
-        """Enrolled students missing from `keep` that have attendance records."""
+        """Enrolled students missing from `keep` that have attendance or grades."""
         ids = {sid for sid, _ in keep}
-        return [s for s in self.students(class_id) if s["id"] not in ids and s["recorded"]]
+        graded = {r[0] for r in self.conn.execute(
+            "SELECT DISTINCT student_id FROM grade WHERE class_id = ?", (class_id,))}
+        return [s for s in self.students(class_id)
+                if s["id"] not in ids and (s["recorded"] or s["id"] in graded)]
 
     def set_students(self, class_id: int, students: list[tuple[str, str]]) -> Change:
         """Make the class roster exactly `students` (id, name)."""
@@ -329,3 +365,124 @@ class Store:
             (class_id,))
         marks = {(r["student_id"], r["date"]): r["absences"] for r in rows}
         return dates, students, marks
+
+    # -- grades ----------------------------------------------------------
+
+    def assessments(self, class_id: int) -> list[str]:
+        return [r[0] for r in self.conn.execute(
+            "SELECT key FROM assessment WHERE class_id = ? ORDER BY position", (class_id,))]
+
+    def grades(self, class_id: int) -> tuple[list[str], list[sqlite3.Row],
+                                             dict[tuple[str, str], float]]:
+        """Assessment keys, students (with their stored mean) and {(sid, key): value}."""
+        keys = self.assessments(class_id)
+        students = self.conn.execute("""
+            SELECT s.id, s.name, e.mean FROM enrollment e
+            JOIN student s ON s.id = e.student_id
+            WHERE e.class_id = ? ORDER BY s.name
+        """, (class_id,)).fetchall()
+        values = {(r["student_id"], r["key"]): r["value"] for r in self.conn.execute(
+            "SELECT student_id, key, value FROM grade WHERE class_id = ?", (class_id,))}
+        return keys, students, values
+
+    def set_grades(self, class_id: int, keys: list[str],
+                   rows: dict[str, list[float | None]]) -> Change:
+        """Make the assessments exactly `keys`; set the grades of the students in `rows`.
+
+        Students not in `rows` keep their grades in columns that still exist.
+        Recomputes the means afterwards.
+        """
+        change = Change()
+        old_keys, _, current = self.grades(class_id)
+        with self.conn:
+            for key in set(old_keys) - set(keys):
+                self.conn.execute("DELETE FROM assessment WHERE class_id = ? AND key = ?",
+                                  (class_id, key))
+            for pos, key in enumerate(keys):
+                self.conn.execute("""
+                    INSERT INTO assessment (class_id, key, position) VALUES (?, ?, ?)
+                    ON CONFLICT DO UPDATE SET position = excluded.position
+                """, (class_id, key, pos))
+            for sid, values in rows.items():
+                for key, value in zip(keys, values):
+                    old = current.get((sid, key))
+                    if value is None:
+                        if old is not None:
+                            self.conn.execute("""
+                                DELETE FROM grade
+                                WHERE class_id = ? AND student_id = ? AND key = ?
+                            """, (class_id, sid, key))
+                            change.removed += 1
+                        continue
+                    if old == value:
+                        continue
+                    change.added += old is None
+                    change.updated += old is not None
+                    self.conn.execute("""
+                        INSERT INTO grade (class_id, student_id, key, value) VALUES (?, ?, ?, ?)
+                        ON CONFLICT DO UPDATE SET value = excluded.value
+                    """, (class_id, sid, key, value))
+        self.recompute_means(class_id)
+        return change
+
+    def merge_grades(self, class_id: int, keys: list[str],
+                     values: dict[tuple[str, str], float]) -> Change:
+        """Add missing assessments (at the end) and grades we don't have yet."""
+        change = Change()
+        with self.conn:
+            for key in keys:
+                self.conn.execute("""
+                    INSERT OR IGNORE INTO assessment (class_id, key, position)
+                    VALUES (?, ?, (SELECT coalesce(max(position), -1) + 1
+                                   FROM assessment WHERE class_id = ?))
+                """, (class_id, key, class_id))
+            for (sid, key), value in values.items():
+                cur = self.conn.execute("""
+                    INSERT OR IGNORE INTO grade (class_id, student_id, key, value)
+                    VALUES (?, ?, ?, ?)
+                """, (class_id, sid, key, value))
+                change.added += cur.rowcount
+        self.recompute_means(class_id)
+        return change
+
+    def set_formula(self, class_id: int, formula: str) -> tuple[int, int]:
+        with self.conn:
+            self.conn.execute("UPDATE class SET mean_formula = ? WHERE id = ?",
+                              (formula.strip(), class_id))
+        return self.recompute_means(class_id)
+
+    def recompute_means(self, class_id: int) -> tuple[int, int]:
+        """Store every student's mean. Returns (computed, left blank).
+
+        If the formula no longer compiles (e.g. it names a deleted column),
+        every mean is left blank; formula_problem() says why.
+        """
+        from .grading import FormulaError, compile_formula, evaluate
+        keys, students, values = self.grades(class_id)
+        try:
+            code = compile_formula(self.get_class(class_id)["mean_formula"], keys)
+        except FormulaError:
+            code = None
+        computed = blank = 0
+        with self.conn:
+            for s in students:
+                mean = None
+                if code is not None:
+                    mean = evaluate(code, {k: values.get((s["id"], k)) for k in keys})
+                computed += mean is not None
+                blank += mean is None
+                self.conn.execute(
+                    "UPDATE enrollment SET mean = ? WHERE class_id = ? AND student_id = ?",
+                    (mean, class_id, s["id"]))
+        return computed, blank
+
+    def formula_problem(self, class_id: int) -> str | None:
+        from .grading import FormulaError, compile_formula
+        keys = self.assessments(class_id)
+        if not keys:
+            return None
+        try:
+            compile_formula(self.get_class(class_id)["mean_formula"], keys)
+        except FormulaError as e:
+            return str(e)
+        return None

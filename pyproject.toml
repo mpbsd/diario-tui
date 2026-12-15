@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "diario-tui"
-version = "0.3.0"
-description = "Terminal app for class diaries: lessons, students and attendance, edited in vim, imported from UFG diário de turma PDFs"
+version = "0.4.0"
+description = "Terminal app for class diaries: lessons, students, attendance and grades, edited in vim, imported from UFG diário de turma PDFs"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

@@ -48,6 +48,8 @@ class Diario:
     students: list[tuple[str, str]] = field(default_factory=list)
     topics: list[tuple[str, str]] = field(default_factory=list)          # (iso, desc)
     attendance: dict[tuple[str, str], int] = field(default_factory=dict)  # (sid, iso) -> h
+    grade_keys: list[str] = field(default_factory=list)                  # "1a Aval." -> A1
+    grades: dict[tuple[str, str], float] = field(default_factory=dict)   # (sid, key) -> value
 
     def class_fields(self) -> dict:
         return {"code": self.code, "name": self.name, "semester": self.semester,
@@ -83,6 +85,9 @@ def parse(path: str | Path) -> Diario:
                             if STUDENT_ID.match(c):
                                 seen_students.setdefault(c, cells[i + 1])
                                 break
+            if "Lista de Notas e Faltas" in text:
+                for table in page.extract_tables():
+                    _parse_grades(table, out)
             if "Lista de Frequência" in text:
                 for table in page.extract_tables():
                     _parse_frequency(table, out)
@@ -106,6 +111,36 @@ def _parse_header(text: str, out: Diario) -> None:
         out.code, out.name = m.group(1), m.group(2).strip()
     if out.workload is None and (m := CARGA.search(text)):
         out.workload = int(m.group(1))
+
+
+AVAL = re.compile(r"^(\d+)a\s*Aval", re.IGNORECASE)
+
+
+def _parse_grades(table: list[list[str | None]], out: Diario) -> None:
+    """Columns "1a Aval.", "2a Aval." ... become assessments A1, A2 ...
+
+    "Média Final" is not imported: the app computes the mean from the formula.
+    """
+    if not table:
+        return
+    header = [clean(c) for c in table[0]]
+    columns = {j: f"A{m.group(1)}" for j, h in enumerate(header) if (m := AVAL.match(h))}
+    if "Matrícula" not in header or not columns:
+        return
+    id_col = header.index("Matrícula")
+    for row in table[1:]:
+        sid = clean(row[id_col]) if id_col < len(row) else ""
+        if not STUDENT_ID.match(sid):
+            continue
+        for j, key in columns.items():
+            cell = clean(row[j]).replace(",", ".") if j < len(row) else ""
+            try:
+                out.grades[(sid, key)] = float(cell)
+            except ValueError:
+                continue
+            if key not in out.grade_keys:
+                out.grade_keys.append(key)
+    out.grade_keys.sort(key=lambda k: int(k[1:]))
 
 
 def _parse_frequency(table: list[list[str | None]], out: Diario) -> None:
@@ -154,6 +189,7 @@ class ImportResult:
     students: Change
     topics: Change
     attendance: Change
+    grades: Change
 
     def __str__(self) -> str:
         d = self.diario
@@ -161,7 +197,8 @@ class ImportResult:
         return (f"{d.code} {d.semester} {d.section} {verb}: "
                 f"students {self.students.added} new, "
                 f"lessons {self.topics.added} new/{self.topics.updated} filled, "
-                f"attendance {self.attendance.added} new marks")
+                f"attendance {self.attendance.added} new marks, "
+                f"grades {self.grades.added} new")
 
 
 def import_pdf(store: Store, path: str | Path) -> ImportResult:
@@ -181,4 +218,6 @@ def import_pdf(store: Store, path: str | Path) -> ImportResult:
     dates = {t["date"] for t in store.topics(class_id)}
     marks = {k: v for k, v in d.attendance.items() if k[0] in enrolled and k[1] in dates}
     attendance = store.merge_attendance(class_id, marks)
-    return ImportResult(class_id, d, existing is None, students, topics, attendance)
+    grades = store.merge_grades(
+        class_id, d.grade_keys, {k: v for k, v in d.grades.items() if k[0] in enrolled})
+    return ImportResult(class_id, d, existing is None, students, topics, attendance, grades)

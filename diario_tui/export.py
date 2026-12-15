@@ -21,10 +21,21 @@ def tables(store: Store, class_id: int) -> dict[str, list[list]]:
     lessons = [["Data", "Descrição"]]
     lessons += [[t["date"], t["description"]] for t in store.topics(class_id)]
 
-    roster = [["Matrícula", "Nome", "Faltas (h)", "% da CH"]]
+    keys, graded, values = store.grades(class_id)
+    means = {g["id"]: g["mean"] for g in graded}
+
+    roster = [["Matrícula", "Nome", "Faltas (h)", "% da CH", "Média"]]
     for s in students:
         pct = round(100 * s["absences"] / workload, 1) if workload else ""
-        roster.append([s["id"], s["name"], s["absences"], pct])
+        mean = means.get(s["id"])
+        roster.append([s["id"], s["name"], s["absences"], pct, "" if mean is None else mean])
+
+    notas = [["Matrícula", "Nome", *keys, "Média"]]
+    for g in graded:
+        row = [g["id"], g["name"]]
+        row += [values.get((g["id"], k), "") for k in keys]
+        row.append("" if g["mean"] is None else g["mean"])
+        notas.append(row)
 
     grid = [["Matrícula", "Nome", *[iso_to_br(d)[:5] for d in dates], "Faltas (h)"]]
     for s in students:
@@ -34,7 +45,7 @@ def tables(store: Store, class_id: int) -> dict[str, list[list]]:
         row.append(s["absences"])
         grid.append(row)
 
-    return {"Aulas": lessons, "Alunos": roster, "Frequência": grid}
+    return {"Aulas": lessons, "Alunos": roster, "Frequência": grid, "Notas": notas}
 
 
 def basename(store: Store, class_id: int) -> str:

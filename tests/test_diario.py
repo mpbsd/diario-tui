@@ -270,3 +270,149 @@ async def test_theme_cycle_visits_every_theme(store):
             await pilot.press("T")
             seen.add(app.theme)
         assert seen == set(app.available_themes) and app.theme == "ansi-dark"
+
+
+# -- grades and the mean formula ----------------------------------------------
+
+from diario_tui import grading
+
+
+def test_formula_safety():
+    for bad in ["P1.__class__", "__import__('os')", "open('x')", "lambda: 1",
+                "[x for x in (P1,)]", "9**9**9", "'a'", "P9 + 1", "P1 = 2", "mean(P1, k=1)"]:
+        with pytest.raises(grading.FormulaError):
+            grading.compile_formula(bad, ["P1", "P2"])
+
+
+def test_formula_evaluation():
+    keys = ["P1", "P2", "P3", "REC"]
+    run = lambda f, **v: grading.evaluate(grading.compile_formula(f, keys),
+                                          {k: v.get(k) for k in keys})
+    assert run("(P1 + P2) / 2", P1=7, P2=8) == 7.5
+    assert run("(P1 + P2) / 2", P1=7) is None                       # missing -> blank
+    assert run("max(mean(P1, P2), (REC or 0))", P1=4, P2=5) == 4.5
+    assert run("max(mean(P1, P2), (REC or 0))", P1=4, P2=5, REC=7) == 7
+    assert run("mean(best(2, P1, P2, P3))", P1=2, P2=8, P3=6) == 7
+    assert run("mean(sorted([P1, P2, P3])[1:])", P1=2, P2=8, P3=6) == 7
+    assert run("round((P1 + P2) / 2, 1)", P1=6.2, P2=6.3) == 6.3    # half up, not to even
+    assert run("P1 if P1 >= 6 else (REC or 0)", P1=5, REC=6.5) == 6.5
+    assert grading.compile_formula("", ["A1", "A2"])                 # default: mean of all
+
+
+def test_grades_buffer_roundtrip_and_rules(store, sample):
+    c = store.get_class(sample)
+    text = tpl.render_grades(c, *store.grades(sample))
+    assert "matrícula     P1     P2   | média" in text                 # starter columns
+    enrolled = {"202400001", "202400002"}
+    text = (text.replace("matrícula     P1     P2", "matrícula  P1  P2  T1")
+                .replace("202400001      -      -", "202400001  7,5  8  9.5")
+                .replace("202400002      -      -", "202400002  6"))
+    keys, rows = tpl.parse_grades(text, enrolled)
+    assert keys == ["P1", "P2", "T1"]
+    assert rows == {"202400001": [7.5, 8.0, 9.5], "202400002": [6.0, None, None]}
+    for bad, msg in [("matrícula P1 P1\n", "different"), ("matrícula 1P\n", "bad column"),
+                     ("matrícula mean\n", "reserved"), ("P1 P2\n", "header"),
+                     ("matrícula P1\n202400001 7 8\n", "only 1 columns"),
+                     ("matrícula P1\n202400001 x\n", "not a grade"),
+                     ("matrícula P1\n202400001 -3\n", "negative")]:
+        with pytest.raises(tpl.ParseError, match=msg):
+            tpl.parse_grades(bad, enrolled)
+
+
+def test_grades_store_means_and_renames(store, sample):
+    store.set_grades(sample, ["P1", "P2"], {"202400001": [7, 8], "202400002": [5, None]})
+    means = lambda: {g["id"]: g["mean"] for g in store.grades(sample)[1]}
+    assert means() == {"202400001": 7.5, "202400002": None}
+    assert store.set_formula(sample, "(P1 + (P2 or 0)) / 2") == (2, 0)
+    assert means() == {"202400001": 7.5, "202400002": 2.5}
+    # renaming a column the formula uses: means go blank and the problem is reported
+    store.set_grades(sample, ["A1", "P2"], {"202400001": [7, 8], "202400002": [5, None]})
+    assert "unknown name 'P1'" in store.formula_problem(sample)
+    assert set(means().values()) == {None}
+    # dropping a student also drops their grades (cascade)
+    store.set_students(sample, [("202400001", "ANA")])
+    assert all(k[0] == "202400001" for k in store.grades(sample)[2])
+
+
+def test_formula_buffer(store, sample):
+    store.set_grades(sample, ["P1", "P2"], {})
+    c = store.get_class(sample)
+    text = tpl.render_formula(c, ["P1", "P2"])
+    assert text.rstrip().endswith("mean(P1, P2)")
+    assert tpl.parse_formula("# c\nround(\n  (P1 + P2) / 2, 1)\n", ["P1", "P2"]) \
+        == "round(\n  (P1 + P2) / 2, 1)"
+    assert tpl.parse_formula("# only comments\n", ["P1"]) == ""
+    with pytest.raises(tpl.ParseError, match="unknown name"):
+        tpl.parse_formula("P3", ["P1", "P2"])
+
+
+def test_migration_from_a_pre_grades_database(tmp_path):
+    import sqlite3
+    from diario_tui.db import SCHEMA
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)          # a database as versions <= 0.3 left it
+    conn.executescript(SCHEMA)
+    conn.execute("INSERT INTO class (code, semester) VALUES ('IME0414', '2023.1')")
+    conn.commit()
+    conn.close()
+    s = Store(path)
+    assert s.conn.execute("PRAGMA user_version").fetchone()[0] == 1
+    c = s.find_class("IME0414")
+    assert c["mean_formula"] == ""
+    s.set_students(c["id"], [("202400001", "ANA")])
+    s.set_grades(c["id"], ["P1"], {"202400001": [8]})
+    s.close()
+    assert Store(path).grades(c["id"])[1][0]["mean"] == 8      # reopening runs nothing twice
+
+
+@needs_pdfs
+def test_imported_grades_reproduce_official_mean(store):
+    import pdfplumber
+    cid = import_pdf(store, PDF_2023).class_id
+    assert store.assessments(cid) == ["A1", "A2"]
+    with pdfplumber.open(PDF_2023) as pdf:
+        for page in pdf.pages:
+            if "Lista de Notas e Faltas" in (page.extract_text() or ""):
+                table = page.extract_tables()[0]
+    header = [" ".join((h or "").split()) for h in table[0]]
+    col = header.index("Média Final")
+    official = {row[1]: float(row[col]) for row in table[1:]}
+    ours = {g["id"]: g["mean"] for g in store.grades(cid)[1]}
+    assert ours == pytest.approx(official)
+
+
+def test_export_has_grades(tmp_path, store, sample):
+    store.set_grades(sample, ["P1", "P2"], {"202400001": [7, 8]})
+    sheets = export.tables(store, sample)
+    assert sheets["Notas"][0] == ["Matrícula", "Nome", "P1", "P2", "Média"]
+    assert sheets["Notas"][1] == ["202400001", "ANA", 7.0, 8.0, 7.5]
+    assert sheets["Alunos"][1][-1] == 7.5
+    assert export.to_ods(store, sample, tmp_path).stat().st_size > 0
+
+
+async def test_tui_grades_and_formula(store, sample):
+    from diario_tui.app import DiarioApp
+    calls = []
+
+    def fake_vim(text, pos):
+        calls.append((text.splitlines()[0], pos))
+        if text.startswith("# Grades"):
+            return (text.replace("202400001      -      -", "202400001      6      9")
+                        .replace("202400002      -      -", "202400002      4      5"))
+        if text.startswith("# Final mean"):
+            return text.rsplit("\n", 2)[0] + "\nround(0.4*P1 + 0.6*P2, 1)\n"
+        return text
+
+    app = DiarioApp(store, editor=fake_vim)
+    async with app.run_test() as pilot:
+        await pilot.press("enter", "n")               # grades, from the lessons tab
+        await pilot.press("4", "M")                   # formula, from the grades tab
+        await pilot.press("j", "l", "l", "enter")      # Enter on a grade cell
+    means = {g["id"]: g["mean"] for g in store.grades(sample)[1]}
+    assert means == {"202400001": 7.8, "202400002": 4.6}
+    assert store.get_class(sample)["mean_formula"] == "round(0.4*P1 + 0.6*P2, 1)"
+    # vim opened on BRUNO's row (header is line 10, ANA 11, BRUNO 12), on the first
+    # character of his P2 grade "5" (right-aligned in a 7-wide column after 9+7)
+    assert calls[-1][1] == (12, 9 + 7 + 7)
+    line = "202400002   10.5      5   | x"
+    assert tpl.grades_cursor(["P1", "P2"], 0, line) == 13     # "10.5" starts at column 13

@@ -316,3 +316,144 @@ def render_import(candidates: list[str]) -> str:
 
 def parse_import(text: str) -> list[str]:
     return [line for _, line in content_lines(text)]
+
+
+# -- grades --------------------------------------------------------------
+
+GRADE_ID_WIDTH = 9
+STARTER_KEYS = ["P1", "P2"]
+
+
+def fmt_grade(value: float | None) -> str:
+    return "-" if value is None else f"{round(value, 2):g}"
+
+
+def _grade_widths(keys: list[str]) -> list[int]:
+    return [max(len(k), 5) + 2 for k in keys]
+
+
+def grades_cursor(keys: list[str], index: int, line: str = "") -> int:
+    """1-based text column of the first character of column `index` in `line`
+    (values are right-aligned; without a line, the column's last character)."""
+    widths = _grade_widths(keys)
+    start = GRADE_ID_WIDTH + sum(widths[:index])
+    end = start + widths[index]
+    field = line[start:end]
+    if field.strip():
+        return start + len(field) - len(field.lstrip()) + 1
+    return end
+
+
+def render_grades(c: sqlite3.Row, keys: list[str], students: list[sqlite3.Row],
+                  values: dict[tuple[str, str], float]) -> str:
+    """Header line = assessment names; one row per student; mean after '|' is read-only."""
+    keys = keys or STARTER_KEYS
+    widths = _grade_widths(keys)
+    formula = c["mean_formula"] or "mean of all columns"
+    lines = [f"# Grades — {class_label(c)} — {c['name']}",
+             "# The first line names the assessments: add, rename, reorder or delete columns there",
+             "# (names are used by the mean formula, so use letters, digits and _).",
+             "# Grades: numbers with '.' or ',';  -  no grade.  Missing trailing grades count as -.",
+             "# ciW (or cW) replaces a whole grade: plain ciw stops at the decimal point.",
+             f"# Everything after '|' is ignored: the mean comes from the formula ({formula}; M edits it).",
+             "# Rows you delete are left unchanged.",
+             COMMON_HELP,
+             "",
+             f"{'matrícula':<{GRADE_ID_WIDTH}}"
+             + "".join(f"{k:>{w}}" for k, w in zip(keys, widths)) + "   | média"]
+    for s in students:
+        cells = "".join(f"{fmt_grade(values.get((s['id'], k))):>{w}}"
+                        for k, w in zip(keys, widths))
+        mean = fmt_grade(s["mean"]) if "mean" in s.keys() else "-"
+        lines.append(f"{s['id']}{cells}   | {mean:>5}   {s['name']}")
+    return "\n".join(lines) + "\n"
+
+
+def grades_header_line(text: str) -> int:
+    """Line number of the header in a rendered grades buffer."""
+    return next(n for n, line in content_lines(text))
+
+
+def parse_grades(text: str, enrolled: set[str]) -> tuple[list[str], dict[str, list[float | None]]]:
+    from .grading import valid_key
+    lines = content_lines(text)
+    first = next(lines, None)
+    if first is None:
+        raise ParseError(1, "empty")
+    n, header = first
+    head = header.split("|")[0].split()
+    if not head or head[0].lower() not in ("matrícula", "matricula"):
+        raise ParseError(n, "the first line must be the header: matrícula  P1  P2 ...")
+    keys = head[1:]
+    for k in keys:
+        if problem := valid_key(k):
+            raise ParseError(n, f"bad column name {k!r}: {problem}")
+    if len(set(keys)) != len(keys):
+        raise ParseError(n, "column names must be different")
+
+    rows: dict[str, list[float | None]] = {}
+    seen: dict[str, int] = {}
+    for n, line in lines:
+        sid, *cells = line.split("|")[0].split() or [""]
+        if not re.fullmatch(r"\d{9}", sid):
+            raise ParseError(n, f"row must start with a 9-digit matrícula, not {sid!r}")
+        if sid not in enrolled:
+            raise ParseError(n, f"{sid} is not enrolled in this class (edit students first)")
+        if sid in seen:
+            raise ParseError(n, f"{sid} already on line {seen[sid]}")
+        seen[sid] = n
+        if len(cells) > len(keys):
+            raise ParseError(n, f"{len(cells)} grades but only {len(keys)} columns")
+        values: list[float | None] = []
+        for cell in cells:
+            if cell == "-":
+                values.append(None)
+                continue
+            try:
+                v = float(cell.replace(",", "."))
+            except ValueError:
+                raise ParseError(n, f"{cell!r} is not a grade (use a number or -)") from None
+            if v < 0 or v != v:
+                raise ParseError(n, f"{cell!r}: grades can't be negative")
+            values.append(v)
+        rows[sid] = values + [None] * (len(keys) - len(values))
+    return keys, rows
+
+
+# -- mean formula --------------------------------------------------------
+
+def render_formula(c: sqlite3.Row, keys: list[str]) -> str:
+    from .grading import default_formula
+    formula = c["mean_formula"] or default_formula(keys)
+    names = ", ".join(keys) or "(none yet: add columns with n)"
+    lines = [f"# Final mean of {class_label(c)} — a Python expression; it may span several lines.",
+             f"# Assessments: {names}",
+             "# Functions: mean  round  best  min  max  sum  sorted  len  abs  ceil  floor  sqrt",
+             "#   round(x, 1) rounds half up (6.25 -> 6.3); best(2, P1, P2, P3) = the 2 highest.",
+             "# A missing grade makes the mean blank; write (X or 0) to count it as zero.",
+             "# Examples:",
+             "#   (P1 + P2) / 2",
+             "#   round(0.4*P1 + 0.6*P2, 1)",
+             "#   mean(best(2, P1, P2, P3))",
+             "#   max(mean(P1, P2), (REC or 0))",
+             "#   mean(P1, P2) if mean(P1, P2) >= 6 else max(mean(P1, P2), (REC or 0))",
+             "# Delete everything (or leave only comments) to go back to the mean of all columns.",
+             "# :wq applies, :cq cancels.",
+             "",
+             formula]
+    return "\n".join(lines) + "\n"
+
+
+def parse_formula(text: str, keys: list[str]) -> str:
+    """Returns the formula ('' = default). Raises ParseError if it doesn't compile."""
+    from .grading import FormulaError, compile_formula
+    found = list(content_lines(text))
+    body = "\n".join(raw for raw in text.splitlines()
+                     if raw.strip() and not raw.strip().startswith("#")).strip()
+    if not body:
+        return ""
+    try:
+        compile_formula(body, keys)
+    except FormulaError as e:
+        raise ParseError(found[0][0], str(e)) from None
+    return body

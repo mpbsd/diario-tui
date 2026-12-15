@@ -14,12 +14,19 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Footer, Header, Label, Static, TabbedContent, TabPane
 
-from . import export, templates as tpl
+from rich.markup import escape
+
+from . import export, grading, templates as tpl
 from .db import Store
 from .editor import edit_until_valid, run_editor
 from .pdfimport import import_pdf
 
 T = TypeVar("T")
+
+
+def short_name(name: str) -> str:
+    parts = name.split()
+    return f"{parts[0]} {parts[-1]}" if len(parts) > 1 else name
 
 
 class VimTable(DataTable):
@@ -162,11 +169,14 @@ class ClassScreen(Screen):
         Binding("s", "edit_students", "Students"),
         Binding("r", "roll_call", "Roll call"),
         Binding("A", "edit_grid", "Attendance grid"),
+        Binding("n", "edit_grades", "Grades"),
+        Binding("M", "edit_formula", "Mean formula"),
         Binding("x", "export('ods')", "Export ODS"),
         Binding("X", "export('csv')", "Export CSV"),
         Binding("1", "tab('lessons')", show=False),
         Binding("2", "tab('students')", show=False),
         Binding("3", "tab('grid')", show=False),
+        Binding("4", "tab('grades')", show=False),
     ]
 
     def __init__(self, class_id: int):
@@ -188,12 +198,15 @@ class ClassScreen(Screen):
                 yield VimTable(id="roster", cursor_type="row")
             with TabPane("3 Attendance", id="grid"):
                 yield VimTable(id="attendance", cursor_type="cell")
+            with TabPane("4 Grades", id="grades"):
+                yield Static(id="formula")
+                yield VimTable(id="gradebook", cursor_type="cell")
         yield Footer()
 
     def on_mount(self) -> None:
         self.query_one("#topics", VimTable).add_columns("Date", "Day", "Description", "Absent")
         self.query_one("#roster", VimTable).add_columns(
-            "Matrícula", "Name", "Absences (h)", "% workload")
+            "Matrícula", "Name", "Absences (h)", "% workload", "Mean")
         self.reload()
         self.query_one("#topics", VimTable).focus()
 
@@ -219,9 +232,11 @@ class ClassScreen(Screen):
         roster = self.query_one("#roster", VimTable)
         row = roster.cursor_row
         roster.clear()
+        means = {g["id"]: g["mean"] for g in self.store.grades(self.class_id)[1]}
         for s in self.store.students(self.class_id):
             pct = f"{100 * s['absences'] / c['workload']:.0f}%" if c["workload"] else ""
-            roster.add_row(s["id"], s["name"], s["absences"], pct, key=s["id"])
+            roster.add_row(s["id"], s["name"], s["absences"], pct,
+                           tpl.fmt_grade(means.get(s["id"])), key=s["id"])
         roster.move_cursor(row=row)
 
         grid = self.query_one("#attendance", VimTable)
@@ -233,12 +248,32 @@ class ClassScreen(Screen):
             grid.add_column(tpl.iso_to_br(d)[:5], key=d)
         grid.add_column("Σ", key="total")
         for s in students:
-            cells = [s["name"].split()[0] + " " + s["name"].split()[-1]]
+            cells = [short_name(s["name"])]
             cells += ["·" if (s["id"], d) not in marks else tpl.mark_text(marks[(s["id"], d)])
                       for d in self.dates]
             cells.append(s["absences"])
             grid.add_row(*cells, key=s["id"])
         grid.move_cursor(row=coord.row, column=coord.column)
+
+        keys, graded, values = self.store.grades(self.class_id)
+        self.grade_keys = keys
+        formula = c["mean_formula"] or (grading.default_formula(keys) or "—")
+        problem = self.store.formula_problem(self.class_id)
+        self.query_one("#formula", Static).update(
+            f"mean = [b]{escape(formula)}[/b]" + (f"   [red]⚠ {escape(problem)}[/red]" if problem else "")
+            + "    [dim]n edit grades · M edit formula[/dim]")
+        book = self.query_one("#gradebook", VimTable)
+        coord = book.cursor_coordinate
+        book.clear(columns=True)
+        book.add_column("Name", key="name")
+        for k in keys:
+            book.add_column(k, key="g:" + k)
+        book.add_column("Mean", key="mean")
+        for g in graded:
+            book.add_row(short_name(g["name"]),
+                         *[tpl.fmt_grade(values.get((g["id"], k))) for k in keys],
+                         tpl.fmt_grade(g["mean"]), key=g["id"])
+        book.move_cursor(row=coord.row, column=coord.column)
 
     def action_tab(self, tab: str) -> None:
         self.query_one(TabbedContent).active = tab
@@ -339,6 +374,54 @@ class ClassScreen(Screen):
                 self.edit_attendance(col)
             elif col == "name":
                 self.action_edit_grid()
+        elif event.data_table.id == "gradebook":
+            if event.cell_key.column_key.value == "mean":
+                self.action_edit_formula()
+            else:
+                self.action_edit_grades()
+
+    # -- grades ------------------------------------------------------------
+
+    def action_edit_grades(self) -> None:
+        c = self.store.get_class(self.class_id)
+        keys, students, values = self.store.grades(self.class_id)
+        if not students:
+            self.notify("No students yet: press s to add them.", severity="warning")
+            return
+        text = tpl.render_grades(c, keys, students, values)
+        start = None
+        if self.query_one(TabbedContent).active == "grades" and keys:
+            row, col = self.query_one("#gradebook", VimTable).cursor_coordinate
+            index = min(max(col - 1, 0), len(keys) - 1)       # column 0 holds the name
+            line_no = tpl.grades_header_line(text) + row + 1
+            start = (line_no, tpl.grades_cursor(keys, index, text.splitlines()[line_no - 1]))
+        enrolled = {s["id"] for s in students}
+        result = self.app.edit(text, lambda t: tpl.parse_grades(t, enrolled), start=start)
+        if result is None:
+            return
+        new_keys, rows = result
+        change = self.store.set_grades(self.class_id, new_keys, rows)
+        self.notify(f"Grades: {change}")
+        if problem := self.store.formula_problem(self.class_id):
+            self.notify(f"Mean formula: {problem}. Press M to fix it.",
+                        severity="warning", timeout=10)
+        self.reload()
+
+    def action_edit_formula(self) -> None:
+        c = self.store.get_class(self.class_id)
+        keys = self.store.assessments(self.class_id)
+        if not keys:
+            self.notify("Add assessments first: press n and name the columns.",
+                        severity="warning")
+            return
+        formula = self.app.edit(tpl.render_formula(c, keys),
+                                lambda t: tpl.parse_formula(t, keys))
+        if formula is None:
+            return
+        computed, blank = self.store.set_formula(self.class_id, formula)
+        note = f", {blank} blank (missing grades)" if blank else ""
+        self.notify(f"Mean formula saved: {computed} means computed{note}")
+        self.reload()
 
     def action_roll_call(self) -> None:
         """Today's lesson if there is one, else the first lesson with no attendance."""
