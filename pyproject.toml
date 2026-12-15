@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diario-tui"
+version = "0.3.0"
+description = "Terminal app for class diaries: lessons, students and attendance, edited in vim, imported from UFG diário de turma PDFs"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Marcelo Bezerra", email = "bezerra@ufg.br" }]
+requires-python = ">=3.10"
+dependencies = ["textual>=0.86", "pdfplumber>=0.11", "odfpy>=1.4"]
+keywords = ["attendance", "teaching", "tui", "textual", "vim", "ufg", "diário de turma"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console :: Curses",
+    "Intended Audience :: Education",
+    "Natural Language :: English",
+    "Natural Language :: Portuguese (Brazilian)",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Education",
+]
+
+[project.urls]
+Homepage = "https://github.com/mpbsd/diario-tui"
+Source = "https://github.com/mpbsd/diario-tui"
+Issues = "https://github.com/mpbsd/diario-tui/issues"
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-asyncio"]
+
+[project.scripts]
+diario = "diario_tui.cli:main"
+
+[tool.setuptools]
+packages = ["diario_tui"]
+
+[tool.setuptools.package-data]
+diario_tui = ["*.tcss"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

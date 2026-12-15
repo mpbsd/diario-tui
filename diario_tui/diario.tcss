@@ -1,0 +1,25 @@
+#info {
+    padding: 0 1;
+    color: $text-muted;
+}
+
+VimTable {
+    height: 1fr;
+}
+
+Confirm {
+    align: center middle;
+}
+
+#dialog {
+    width: 72;
+    height: auto;
+    max-height: 80%;
+    padding: 1 2;
+    border: thick $warning;
+    background: $surface;
+}
+
+#keys {
+    margin-top: 1;
+}
