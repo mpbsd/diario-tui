@@ -1,10 +1,19 @@
-#info {
-    padding: 0 1;
-    color: $text-muted;
+TabbedContent {
+    height: 1fr;
+}
+
+TabPane {
+    height: 1fr;
+    padding: 0;
 }
 
 VimTable {
     height: 1fr;
+}
+
+#formula {
+    padding: 0 1;
+    color: $text-muted;
 }
 
 Confirm {

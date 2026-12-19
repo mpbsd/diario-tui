@@ -40,16 +40,16 @@ class VimTable(DataTable):
     """DataTable with vim motions."""
 
     BINDINGS = [
-        Binding("j", "cursor_down", show=False),
-        Binding("k", "cursor_up", show=False),
-        Binding("h", "cursor_left", show=False),
-        Binding("l", "cursor_right", show=False),
-        Binding("g", "scroll_top", show=False),
-        Binding("G", "scroll_bottom", show=False),
-        Binding("ctrl+d", "page_down", show=False),
-        Binding("ctrl+u", "page_up", show=False),
-        Binding("0", "scroll_home", show=False),
-        Binding("dollar_sign", "scroll_end", show=False),
+        Binding("j", "cursor_down", "Down", show=False),
+        Binding("k", "cursor_up", "Up", show=False),
+        Binding("h", "cursor_left", "Left", show=False),
+        Binding("l", "cursor_right", "Right", show=False),
+        Binding("g", "scroll_top", "First row", show=False),
+        Binding("G", "scroll_bottom", "Last row", show=False),
+        Binding("ctrl+d,ctrl+f", "page_down", "Page down", show=False),
+        Binding("ctrl+u,ctrl+b", "page_up", "Page up", show=False),
+        Binding("0", "scroll_home", "First column", show=False),
+        Binding("dollar_sign", "scroll_end", "Last column", show=False),
     ]
 
     def selected_key(self) -> str | None:
@@ -78,15 +78,15 @@ class Confirm(ModalScreen[bool]):
 class ClassList(Screen):
     BINDINGS = [
         Binding("a", "add", "Add"),
-        Binding("e", "edit", "Edit"),
-        Binding("d", "delete", "Delete"),
-        Binding("i", "import_pdf", "Import PDF"),
+        Binding("i", "import_pdf", "Import"),
         Binding("q", "app.quit", "Quit"),
+        Binding("e", "edit", "Edit class (vim)", show=False),
+        Binding("d", "delete", "Delete class", show=False),
     ]
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield VimTable(id="classes", cursor_type="row")
+        yield VimTable(id="classes", cursor_type="row", zebra_stripes=True)
         yield Footer()
 
     def on_mount(self) -> None:
@@ -101,7 +101,9 @@ class ClassList(Screen):
         table = self.query_one(VimTable)
         current = select if select is not None else table.selected_key()
         table.clear()
-        for c in self.app.store.classes():
+        classes = self.app.store.classes()
+        self.sub_title = f"{len(classes)} class{'es' if len(classes) != 1 else ''}"
+        for c in classes:
             table.add_row(c["code"], c["name"], c["semester"], c["section"],
                           c["schedule"], c["n_students"], c["n_lessons"], key=str(c["id"]))
         if current is not None and str(current) in table.rows:
@@ -170,20 +172,20 @@ def find_diarios() -> list[str]:
 
 class ClassScreen(Screen):
     BINDINGS = [
-        Binding("escape,q", "app.pop_screen", "Back"),
-        Binding("e", "edit_class", "Class info"),
-        Binding("t", "edit_topics", "Lessons"),
-        Binding("s", "edit_students", "Students"),
         Binding("r", "roll_call", "Roll call"),
-        Binding("A", "edit_grid", "Attendance grid"),
-        Binding("n", "edit_grades", "Grades"),
-        Binding("M", "edit_formula", "Mean formula"),
-        Binding("x", "export('ods')", "Export ODS"),
-        Binding("X", "export('csv')", "Export CSV"),
-        Binding("1", "tab('lessons')", show=False),
-        Binding("2", "tab('students')", show=False),
-        Binding("3", "tab('grid')", show=False),
-        Binding("4", "tab('grades')", show=False),
+        Binding("x", "export('ods')", "Export"),
+        Binding("escape,q", "app.pop_screen", "Back"),
+        Binding("t", "edit_topics", "Edit lessons (vim)", show=False),
+        Binding("s", "edit_students", "Edit students (vim)", show=False),
+        Binding("A", "edit_grid", "Edit attendance, whole semester (vim)", show=False),
+        Binding("n", "edit_grades", "Edit grades (vim)", show=False),
+        Binding("M", "edit_formula", "Edit mean formula (vim)", show=False),
+        Binding("e", "edit_class", "Edit class info (vim)", show=False),
+        Binding("X", "export('csv')", "Export CSV", show=False),
+        Binding("1", "tab('lessons')", "Lessons tab", show=False),
+        Binding("2", "tab('students')", "Students tab", show=False),
+        Binding("3", "tab('grid')", "Attendance tab", show=False),
+        Binding("4", "tab('grades')", "Grades tab", show=False),
     ]
 
     def __init__(self, class_id: int):
@@ -197,17 +199,16 @@ class ClassScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield Static(id="info")
         with TabbedContent(initial="lessons"):
             with TabPane("1 Lessons", id="lessons"):
-                yield VimTable(id="topics", cursor_type="row")
+                yield VimTable(id="topics", cursor_type="row", zebra_stripes=True)
             with TabPane("2 Students", id="students"):
-                yield VimTable(id="roster", cursor_type="row")
+                yield VimTable(id="roster", cursor_type="row", zebra_stripes=True)
             with TabPane("3 Attendance", id="grid"):
-                yield VimTable(id="attendance", cursor_type="cell")
+                yield VimTable(id="attendance", cursor_type="cell", zebra_stripes=True)
             with TabPane("4 Grades", id="grades"):
                 yield Static(id="formula")
-                yield VimTable(id="gradebook", cursor_type="cell")
+                yield VimTable(id="gradebook", cursor_type="cell", zebra_stripes=True)
         yield Footer()
 
     def on_mount(self) -> None:
@@ -222,10 +223,8 @@ class ClassScreen(Screen):
 
     def reload(self) -> None:
         c = self.store.get_class(self.class_id)
-        self.sub_title = tpl.class_label(c)
-        self.query_one("#info", Static).update(
-            f"[b]{c['code']}[/b] {c['name']}   {c['semester']}  turma {c['section']}"
-            f"   {c['schedule']}   {c['workload'] or '?'} h")
+        self.sub_title = (f"{c['code']} {c['name']} · {c['semester']} turma {c['section']}"
+                          f" · {c['schedule']} · {c['workload'] or '?'} h")
 
         topics = self.query_one("#topics", VimTable)
         row = topics.cursor_row
@@ -463,9 +462,17 @@ class ClassScreen(Screen):
 class DiarioApp(App):
     CSS_PATH = "diario.tcss"
     TITLE = "Diário"
-    ENABLE_COMMAND_PALETTE = False
     DEFAULT_THEME = "ansi-dark"   # follows the terminal's own palette (e.g. Solarized)
-    BINDINGS = [Binding("T", "cycle_theme", "Theme")]
+    # Only a few keys show in the footer; ? (or ^p > Keys) lists them all.
+    BINDINGS = [Binding("question_mark", "toggle_keys", "Show / hide all keys", show=False),
+                Binding("T", "cycle_theme", "Next theme", show=False)]
+
+    def action_toggle_keys(self) -> None:
+        """? shows the keys panel; ? again hides it."""
+        if self.screen.query("HelpPanel"):
+            self.action_hide_help_panel()
+        else:
+            self.action_show_help_panel()
 
     def __init__(self, store: Store, editor: Callable = run_editor,
                  theme: str | None = None):
