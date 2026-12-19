@@ -78,9 +78,9 @@ class Confirm(ModalScreen[bool]):
 
 class ClassList(Screen):
     BINDINGS = [
-        Binding("a", "add", "Add"),
-        Binding("i", "import_pdf", "Import"),
-        Binding("q", "app.quit", "Quit"),
+        Binding("a", "add", "Add class (vim)", show=False),
+        Binding("i", "import_pdf", "Import PDFs (vim)", show=False),
+        Binding("q", "app.quit", "Quit", show=False),
         Binding("e", "edit", "Edit class (vim)", show=False),
         Binding("d", "delete", "Delete class", show=False),
     ]
@@ -88,7 +88,7 @@ class ClassList(Screen):
     def compose(self) -> ComposeResult:
         yield Header()
         yield VimTable(id="classes", cursor_type="row", zebra_stripes=True)
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         table = self.query_one(VimTable)
@@ -173,9 +173,9 @@ def find_diarios() -> list[str]:
 
 class ClassScreen(Screen):
     BINDINGS = [
-        Binding("r", "roll_call", "Roll call"),
-        Binding("x", "export('ods')", "Export"),
-        Binding("escape,q", "app.pop_screen", "Back"),
+        Binding("r", "roll_call", "Roll call (vim)", show=False),
+        Binding("x", "export('ods')", "Export ODS", show=False),
+        Binding("escape,q", "app.pop_screen", "Back", show=False),
         Binding("t", "edit_topics", "Edit lessons (vim)", show=False),
         Binding("s", "edit_students", "Edit students (vim)", show=False),
         Binding("A", "edit_grid", "Edit attendance, whole semester (vim)", show=False),
@@ -212,7 +212,7 @@ class ClassScreen(Screen):
             with TabPane("4 Grades", id="grades"):
                 yield Static(id="formula")
                 yield VimTable(id="gradebook", cursor_type="cell", zebra_stripes=True)
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.query_one("#topics", VimTable).add_columns("Date", "Day", "Description", "Absent")
@@ -472,8 +472,8 @@ class DiarioApp(App):
     CSS_PATH = "diario.tcss"
     TITLE = "Diário"
     DEFAULT_THEME = "ansi-dark"   # follows the terminal's own palette (e.g. Solarized)
-    # Only a few keys show in the footer; ? (or ^p > Keys) lists them all.
-    BINDINGS = [Binding("question_mark", "toggle_keys", "Show / hide all keys", show=False),
+    # The footer shows only "? keys"; the ? panel (or ^p > Keys) lists everything.
+    BINDINGS = [Binding("question_mark", "toggle_keys", "keys"),
                 Binding("T", "cycle_theme", "Next theme", show=False)]
 
     def action_toggle_keys(self) -> None:

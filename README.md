@@ -35,8 +35,8 @@ truecolor alternative (in tmux, enable RGB:
 
 ## Keys
 
-The footer shows only the main keys. Press `?` to show or hide the panel with
-all of them, or `^p` for the command palette (themes, keys, quit).
+The footer shows only `? keys`: press `?` to show or hide the panel with all
+of them. `^p` opens the command palette (themes, keys, quit).
 
 Class list: `Enter` open · `a` add · `e` edit · `d` delete · `i` import PDFs · `T` theme · `q` quit
 
