@@ -234,7 +234,7 @@ async def test_tui_grid(store, sample):
 
     app = DiarioApp(store, editor=fake_vim)
     async with app.run_test() as pilot:
-        await pilot.press("enter", "3", "j", "l", "l", "A")
+        await pilot.press("enter", "3", "j", "w", "w", "A")
     assert calls == [(tpl.GRID_HEADER_LINES + 2, tpl.grid_column(1))]
     assert store.attendance_on(sample, "2027-03-01") == {"202400002": 2}
     assert store.attendance_on(sample, "2027-03-03") == {"202400002": 0}
@@ -409,7 +409,7 @@ async def test_tui_grades_and_formula(store, sample):
     async with app.run_test() as pilot:
         await pilot.press("enter", "n")               # grades, from the lessons tab
         await pilot.press("4", "M")                   # formula, from the grades tab
-        await pilot.press("j", "l", "l", "enter")      # Enter on a grade cell
+        await pilot.press("j", "w", "w", "enter")      # Enter on a grade cell
     means = {g["id"]: g["mean"] for g in store.grades(sample)[1]}
     assert means == {"202400001": 7.8, "202400002": 4.6}
     assert store.get_class(sample)["mean_formula"] == "round(0.4*P1 + 0.6*P2, 1)"
@@ -458,3 +458,22 @@ def test_results_match_official_resultado(store):
     col = [" ".join((h or "").split()) for h in table[0]].index("Resultado")
     official = {row[1]: row[col] for row in table[1:]}
     assert store.results(cid) == official
+
+
+
+async def test_tab_keys(store, sample):
+    """h / l cycle the four tabs (wrapping); 1-4 jump; w / b move columns."""
+    from textual.widgets import TabbedContent
+    from diario_tui.app import DiarioApp
+    app = DiarioApp(store)
+    async with app.run_test() as pilot:
+        await pilot.press("enter")
+        tabs = app.screen.query_one(TabbedContent)
+        seen = []
+        for key in ["l", "l", "l", "l", "h", "h", "4", "1", "3", "2"]:
+            await pilot.press(key)
+            seen.append(tabs.active)
+        assert seen == ["students", "grid", "grades", "lessons", "grades", "grid",
+                        "grades", "lessons", "grid", "students"]
+        await pilot.press("3", "w", "w", "b")
+        assert app.focused.id == "attendance" and app.focused.cursor_coordinate.column == 1

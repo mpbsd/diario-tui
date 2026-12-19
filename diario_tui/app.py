@@ -42,8 +42,9 @@ class VimTable(DataTable):
     BINDINGS = [
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
-        Binding("h", "cursor_left", "Left", show=False),
-        Binding("l", "cursor_right", "Right", show=False),
+        # h and l switch tabs on the class screen; columns move with w / b (or arrows)
+        Binding("w", "cursor_right", "Next column", show=False),
+        Binding("b", "cursor_left", "Previous column", show=False),
         Binding("g", "scroll_top", "First row", show=False),
         Binding("G", "scroll_bottom", "Last row", show=False),
         Binding("ctrl+d,ctrl+f", "page_down", "Page down", show=False),
@@ -182,6 +183,8 @@ class ClassScreen(Screen):
         Binding("M", "edit_formula", "Edit mean formula (vim)", show=False),
         Binding("e", "edit_class", "Edit class info (vim)", show=False),
         Binding("X", "export('csv')", "Export CSV", show=False),
+        Binding("l", "next_tab(1)", "Next tab", show=False),
+        Binding("h", "next_tab(-1)", "Previous tab", show=False),
         Binding("1", "tab('lessons')", "Lessons tab", show=False),
         Binding("2", "tab('students')", "Students tab", show=False),
         Binding("3", "tab('grid')", "Attendance tab", show=False),
@@ -286,8 +289,14 @@ class ClassScreen(Screen):
                          key=g["id"])
         book.move_cursor(row=coord.row, column=coord.column)
 
+    TABS = ["lessons", "students", "grid", "grades"]
+
     def action_tab(self, tab: str) -> None:
         self.query_one(TabbedContent).active = tab
+
+    def action_next_tab(self, step: int) -> None:
+        tabs = self.query_one(TabbedContent)
+        tabs.active = self.TABS[(self.TABS.index(tabs.active) + step) % len(self.TABS)]
     # -- editing -----------------------------------------------------------
 
     def action_edit_class(self) -> None:
