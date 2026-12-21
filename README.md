@@ -1,9 +1,10 @@
 # diario-tui
 
 Manage the classes you teach (turmas) in the terminal: lessons, students,
-attendance, grades, the final mean and the final result. A [Textual][] interface
-for navigation, **vim for all editing**, SQLite for storage, and UFG *diário de
-turma* PDFs as the source of students and lesson dates. Exports to ODS and CSV.
+attendance, grades, the final mean and the final result. A [Textual](https://textual.textualize.io/) interface for
+navigation, **vim for all editing**, SQLite for storage, and UFG
+*diário de turma* PDFs as the source of students and lesson dates.
+Exports to ODS and CSV.
 
 ## Install
 
@@ -40,7 +41,9 @@ of them. `^p` opens the command palette (themes, keys, quit).
 
 Class list: `Enter` open · `a` add · `e` edit · `d` delete · `i` import PDFs · `T` theme · `q` quit
 
-Class screen: `h` / `l` previous / next tab, `1` `2` `3` `4` jump to a tab,
+Class screen: the footer is the tab bar (`1 Lessons  2 Students  3 Attendance
+4 Grades  q Quit`, the other tabs dimmed, `? Keys` on the right).
+Also: `h` / `l` previous / next tab, `1` `2` `3` `4` jump to a tab,
 `j k g G` move between rows, `w` / `b` (or ←/→) between columns:
 
 | key         | does                                                                            |
@@ -54,7 +57,7 @@ Class screen: `h` / `l` previous / next tab, `1` `2` `3` `4` jump to a tab,
 | `s`         | edit the roster                                                                 |
 | `e`         | edit class info                                                                 |
 | `x` / `X`   | export ODS (4 sheets) / CSV (4 files)                                           |
-| `Esc`       | back                                                                            |
+| `Esc`       | back to the class list (`q` quits)                                              |
 
 ## Editing in vim
 
@@ -162,5 +165,3 @@ publishes to PyPI (Trusted Publishing; the tag must match the version).
 ## License
 
 MIT
-
-[Textual]: https://textual.textualize.io/

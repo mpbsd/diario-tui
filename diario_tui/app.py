@@ -13,6 +13,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Footer, Header, Label, Static, TabbedContent, TabPane
+from textual.widgets._footer import FooterKey
 
 from rich.markup import escape
 from rich.text import Text
@@ -23,6 +24,25 @@ from .editor import edit_until_valid, run_editor
 from .pdfimport import import_pdf
 
 T = TypeVar("T")
+
+
+class TabFooter(Footer):
+    """Footer with "? Keys" pinned to the right and the open tab's key highlighted."""
+
+    def compose(self) -> ComposeResult:
+        try:
+            active = self.screen.query_one(TabbedContent).active
+        except Exception:
+            active = None
+        for widget in super().compose():
+            if isinstance(widget, FooterKey):
+                if widget.key == "question_mark":
+                    widget.add_class("-right")
+                if widget.action.startswith("tab("):
+                    widget.add_class("-tab")
+                    if widget.action == f"tab('{active}')":
+                        widget.add_class("-active")
+            yield widget
 
 
 def result_cell(code: str | None) -> Text:
@@ -88,7 +108,7 @@ class ClassList(Screen):
     def compose(self) -> ComposeResult:
         yield Header()
         yield VimTable(id="classes", cursor_type="row", zebra_stripes=True)
-        yield Footer(show_command_palette=False)
+        yield TabFooter(show_command_palette=False)
 
     def on_mount(self) -> None:
         table = self.query_one(VimTable)
@@ -172,10 +192,16 @@ def find_diarios() -> list[str]:
 
 
 class ClassScreen(Screen):
+    # The footer is the tab bar: 1-4 and q on the left, "? Keys" on the right.
     BINDINGS = [
+        Binding("1", "tab('lessons')", "Lessons"),
+        Binding("2", "tab('students')", "Students"),
+        Binding("3", "tab('grid')", "Attendance"),
+        Binding("4", "tab('grades')", "Grades"),
+        Binding("q", "app.quit", "Quit"),
+        Binding("escape", "app.pop_screen", "Back to classes", show=False),
         Binding("r", "roll_call", "Roll call (vim)", show=False),
         Binding("x", "export('ods')", "Export ODS", show=False),
-        Binding("escape,q", "app.pop_screen", "Back", show=False),
         Binding("t", "edit_topics", "Edit lessons (vim)", show=False),
         Binding("s", "edit_students", "Edit students (vim)", show=False),
         Binding("A", "edit_grid", "Edit attendance, whole semester (vim)", show=False),
@@ -185,10 +211,6 @@ class ClassScreen(Screen):
         Binding("X", "export('csv')", "Export CSV", show=False),
         Binding("l", "next_tab(1)", "Next tab", show=False),
         Binding("h", "next_tab(-1)", "Previous tab", show=False),
-        Binding("1", "tab('lessons')", "Lessons tab", show=False),
-        Binding("2", "tab('students')", "Students tab", show=False),
-        Binding("3", "tab('grid')", "Attendance tab", show=False),
-        Binding("4", "tab('grades')", "Grades tab", show=False),
     ]
 
     def __init__(self, class_id: int):
@@ -212,7 +234,7 @@ class ClassScreen(Screen):
             with TabPane("4 Grades", id="grades"):
                 yield Static(id="formula")
                 yield VimTable(id="gradebook", cursor_type="cell", zebra_stripes=True)
-        yield Footer(show_command_palette=False)
+        yield TabFooter(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.query_one("#topics", VimTable).add_columns("Date", "Day", "Description", "Absent")
@@ -223,6 +245,7 @@ class ClassScreen(Screen):
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
         event.pane.query_one(VimTable).focus()
+        self.query_one(TabFooter).refresh(recompose=True)   # move the highlight
 
     def reload(self) -> None:
         c = self.store.get_class(self.class_id)
@@ -473,7 +496,7 @@ class DiarioApp(App):
     TITLE = "Diário"
     DEFAULT_THEME = "ansi-dark"   # follows the terminal's own palette (e.g. Solarized)
     # The footer shows only "? keys"; the ? panel (or ^p > Keys) lists everything.
-    BINDINGS = [Binding("question_mark", "toggle_keys", "keys"),
+    BINDINGS = [Binding("question_mark", "toggle_keys", "Keys"),
                 Binding("T", "cycle_theme", "Next theme", show=False)]
 
     def action_toggle_keys(self) -> None:

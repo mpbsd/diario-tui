@@ -32,3 +32,28 @@ Confirm {
 #keys {
     margin-top: 1;
 }
+
+/* The class screen has no tab bar: the footer's 1-4 keys are the tabs. */
+TabbedContent > ContentTabs {
+    display: none;
+}
+
+TabFooter FooterKey.-right {
+    dock: right;
+}
+
+/* Tabs you're not on are dimmed; the open one keeps its colour, label in bold. */
+TabFooter FooterKey.-tab .footer-key--key,
+TabFooter FooterKey.-tab .footer-key--description {
+    text-style: dim;   /* the terminal's own dim, so it works in the ansi themes too */
+}
+
+TabFooter FooterKey.-tab.-active .footer-key--key {
+    color: $footer-key-foreground;
+    text-style: bold;
+}
+
+TabFooter FooterKey.-tab.-active .footer-key--description {
+    color: $footer-description-foreground;
+    text-style: bold;
+}
