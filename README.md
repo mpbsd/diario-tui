@@ -1,10 +1,9 @@
 # diario-tui
 
 Manage the classes you teach (turmas) in the terminal: lessons, students,
-attendance, grades, the final mean and the final result. A [Textual](https://textual.textualize.io/) interface for
-navigation, **vim for all editing**, SQLite for storage, and UFG
-*diário de turma* PDFs as the source of students and lesson dates.
-Exports to ODS and CSV.
+attendance, grades, the final mean and the final result. A [Textual][] interface
+for navigation, **vim for all editing**, SQLite for storage, and UFG *diário de
+turma* PDFs as the source of students and lesson dates. Exports to ODS and CSV.
 
 ## Install
 
@@ -39,10 +38,11 @@ truecolor alternative (in tmux, enable RGB:
 The footer shows only `? keys`: press `?` to show or hide the panel with all
 of them. `^p` opens the command palette (themes, keys, quit).
 
-Class list: `Enter` open · `a` add · `e` edit · `d` delete · `i` import PDFs · `T` theme · `q` quit
+Class list: `Enter` open · `a` add · `e` edit · `d` delete · `i` import PDFs ·
+`T` theme · `q` quit
 
 Class screen: the footer is the tab bar (`1 Lessons  2 Students  3 Attendance
-4 Grades  q Quit`, the other tabs dimmed, `? Keys` on the right).
+4 Grades`, the other tabs dimmed, `? Keys  q Quit` on the right).
 Also: `h` / `l` previous / next tab, `1` `2` `3` `4` jump to a tab,
 `j k g G` move between rows, `w` / `b` (or ←/→) between columns:
 
@@ -98,25 +98,25 @@ both `7.5` and `7,5` work. The mean after `|` is shown but not read back.
     202400001    7.5      8      -   |  7.75   ANA MARIA DA SILVA
     202400002      4    5.5      6   |     6   BRUNO COSTA PEREIRA
 
-The final mean (`M`) is a Python expression over the column names, stored
-per class; means are recomputed whenever grades or the formula change.
-Without a formula it is the plain mean of all columns.
+The final mean (`M`) is a Python expression over the column names, stored per
+class; means are recomputed whenever grades or the formula change. Without a
+formula it is the plain mean of all columns.
 
     round(0.4*P1 + 0.6*P2, 1)
     mean(best(2, P1, P2, P3))                 # the two highest
     max(mean(P1, P2), (REC or 0))             # recovery exam, if taken
 
-Available functions: `mean round best min max sum sorted len abs ceil floor sqrt`.
-`round` rounds half up (6.25 → 6.3). A missing grade leaves the mean blank
-unless the formula writes `(X or 0)`. Only arithmetic, comparisons,
-`x if c else y`, `and/or/not`, lists and those functions are allowed, so a
-formula in a shared database can't run arbitrary code.
+Available functions: `mean round best min max sum sorted len abs ceil floor
+sqrt`. `round` rounds half up (6.25 → 6.3). A missing grade leaves the mean
+blank unless the formula writes `(X or 0)`. Only arithmetic, comparisons, `x if
+c else y`, `and/or/not`, lists and those functions are allowed, so a formula in
+a shared database can't run arbitrary code.
 
-The final result follows each class's pass criteria (edit them with `e`;
-UFG defaults: mean ≥ 6.0 and attendance ≥ 75 % of the workload, both
-inclusive): `AP` approved, `REM` failed by mean, `REF` failed by
-attendance, `REMF` both. It appears in the Students and Grades tabs and in
-the export, and stays blank until the student has a mean.
+The final result follows each class's pass criteria (edit them with `e`; UFG
+defaults: mean ≥ 6.0 and attendance ≥ 75 % of the workload, both inclusive):
+`AP` approved, `REM` failed by mean, `REF` failed by attendance, `REMF` both. It
+appears in the Students and Grades tabs and in the export, and stays blank until
+the student has a mean.
 
 Deleting a lesson or a student that has attendance or grades asks for
 confirmation first.
@@ -165,3 +165,5 @@ publishes to PyPI (Trusted Publishing; the tag must match the version).
 ## License
 
 MIT
+
+[Textual]: https://textual.textualize.io/

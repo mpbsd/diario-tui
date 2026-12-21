@@ -13,6 +13,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen, Screen
 from textual.widgets import DataTable, Footer, Header, Label, Static, TabbedContent, TabPane
+from textual.containers import Horizontal
 from textual.widgets._footer import FooterKey
 
 from rich.markup import escape
@@ -27,22 +28,30 @@ T = TypeVar("T")
 
 
 class TabFooter(Footer):
-    """Footer with "? Keys" pinned to the right and the open tab's key highlighted."""
+    """Tabs (1-4) on the left, dimmed except the open one; "? Keys  q Quit" on the right."""
+
+    RIGHT = ("question_mark", "q")
 
     def compose(self) -> ComposeResult:
         try:
             active = self.screen.query_one(TabbedContent).active
         except Exception:
             active = None
+        right = {}
         for widget in super().compose():
             if isinstance(widget, FooterKey):
-                if widget.key == "question_mark":
-                    widget.add_class("-right")
+                if widget.key in self.RIGHT:
+                    right[widget.key] = widget
+                    continue
                 if widget.action.startswith("tab("):
                     widget.add_class("-tab")
                     if widget.action == f"tab('{active}')":
                         widget.add_class("-active")
             yield widget
+        with Horizontal(id="footer-right"):
+            for key in self.RIGHT:
+                if key in right:
+                    yield right[key]
 
 
 def result_cell(code: str | None) -> Text:
@@ -100,7 +109,7 @@ class ClassList(Screen):
     BINDINGS = [
         Binding("a", "add", "Add class (vim)", show=False),
         Binding("i", "import_pdf", "Import PDFs (vim)", show=False),
-        Binding("q", "app.quit", "Quit", show=False),
+        Binding("q", "app.quit", "Quit"),
         Binding("e", "edit", "Edit class (vim)", show=False),
         Binding("d", "delete", "Delete class", show=False),
     ]

@@ -38,8 +38,10 @@ TabbedContent > ContentTabs {
     display: none;
 }
 
-TabFooter FooterKey.-right {
+#footer-right {
     dock: right;
+    width: auto;
+    height: 1;
 }
 
 /* Tabs you're not on are dimmed; the open one keeps its colour, label in bold. */
